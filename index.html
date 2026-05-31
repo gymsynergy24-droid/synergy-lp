@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>スワイプLP</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root { --bar: 132px; }   /* 予約バーの高さ（画像はこの分だけ上に収める） */
+  html, body {
+    height: 100%;
+    background: #111;
+    font-family: -apple-system, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    overscroll-behavior: none;
+  }
+  body {
+    display: flex;
+    align-items: center;       /* 縦中央に「スマホ枠」を配置 */
+    justify-content: center;
+    overflow: hidden;
+  }
+  /* スマホ枠（この中に画像と予約バーがぴったり収まる） */
+  #stage {
+    position: relative;
+    width: 430px;
+    max-width: 100vw;
+    height: min(100dvh, 1280px);
+    max-height: 100dvh;
+    overflow: hidden;
+    background: #fcfbf7;
+    box-shadow: 0 0 40px rgba(0,0,0,.5);
+  }
+
+  /* 横スワイプの本体（stage枠いっぱい） */
+  #viewer {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    background: #fcfbf7;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  #viewer::-webkit-scrollbar { display: none; }
+
+  /* 1枚分のスライド（縦スクロールなし・枠内に1画面で収める） */
+  .slide {
+    flex: 0 0 100%;
+    height: 100%;
+    scroll-snap-align: start;
+    overflow: hidden;                 /* 縦スクロールなし */
+    background: #fcfbf7;              /* LPになじむクリーム色 */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding-bottom: var(--bar);       /* 画像を予約バーの上に収める */
+  }
+  .slide img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;              /* 画面に収まるよう全体を表示 */
+    display: block;
+  }
+
+  /* 左右の矢印（PC・タブレット向け） */
+  .arrow {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 48px;
+    height: 48px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(0,0,0,.45);
+    color: #fff;
+    font-size: 22px;
+    cursor: pointer;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background .2s;
+  }
+  .arrow:hover { background: rgba(0,0,0,.7); }
+  .arrow.prev { left: 12px; }
+  .arrow.next { right: 12px; }
+  .arrow:disabled { opacity: 0; pointer-events: none; }
+
+  /* ページ番号 */
+  #counter {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,.5);
+    color: #fff;
+    font-size: 13px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    z-index: 10;
+    letter-spacing: .05em;
+  }
+
+  /* 下のドット */
+  #dots {
+    position: fixed;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+    z-index: 10;
+  }
+  #dots button {
+    width: 9px; height: 9px;
+    border: none; border-radius: 50%;
+    background: rgba(255,255,255,.4);
+    padding: 0; cursor: pointer;
+    transition: background .2s, transform .2s;
+  }
+  #dots button.active { background: #fff; transform: scale(1.25); }
+
+  /* スワイプを促すヒント（最初だけ表示） */
+  #hint {
+    position: absolute;
+    bottom: calc(var(--bar) + 14px);
+    left: 50%;
+    transform: translateX(-50%);
+    color: #fff;
+    font-size: 13px;
+    background: rgba(0,0,0,.5);
+    padding: 6px 14px;
+    border-radius: 999px;
+    z-index: 10;
+    animation: fade 3.5s forwards;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  @keyframes fade { 0%,70%{opacity:1;} 100%{opacity:0; visibility:hidden;} }
+
+  #loading { color:#888; text-align:center; padding-top:45vh; font-size:14px; width:100%; }
+
+  /* 全ページ共通の予約バー（スマホ枠の中・下部に固定） */
+  #cta {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    z-index: 20;
+    padding: 26px 16px calc(14px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, rgba(252,251,247,.98) 68%, rgba(252,251,247,0));
+    pointer-events: none;         /* 余白はスワイプを邪魔しない */
+  }
+  #cta .cta-head {
+    text-align: center;
+    color: #d98a72;
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: .1em;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  #cta .cta-head .leaf { color: #cbb079; font-size: 12px; }
+  #cta .cta-row { display: flex; gap: 10px; }
+  #cta a {
+    pointer-events: auto;
+    flex: 1 1 0; min-width: 0;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    text-decoration: none;
+    color: #fff;
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: .01em;
+    white-space: nowrap;
+    padding: 14px 6px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #f3a08f 0%, #e7785f 100%);
+    box-shadow: 0 6px 16px rgba(231,120,95,.35);
+    border: 2px solid #fff;
+    outline: 1px solid rgba(231,120,95,.4);
+  }
+  #cta a:active { transform: translateY(1px); filter: brightness(.97); }
+  #cta a .arw {
+    flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; color: #e7785f; font-size: 12px; font-weight: 900;
+  }
+  /* 予約バーと重なるドットは消す（位置は上のカウンターで分かる） */
+  #dots { display: none; }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <div id="viewer"><div id="loading">読み込み中…</div></div>
+    <div id="counter"></div>
+    <div id="hint">← スワイプでめくれます →</div>
+    <div id="cta"></div>
+  </div>
+
+  <button class="arrow prev" id="prev" aria-label="前へ">‹</button>
+  <button class="arrow next" id="next" aria-label="次へ">›</button>
+  <div id="dots"></div>
+
+<script>
+  // ===== 設定 =====
+  // ▼ 予約ページのURL（ホットペッパービューティー）
+  const RESERVE_KOUSHI   = "https://beauty.hotpepper.jp/kr/slnH000634163/"; // 合志店
+  const RESERVE_SUIZENJI = "https://beauty.hotpepper.jp/kr/slnH000673938/"; // 水前寺店
+  // 1〜9ページ目の固定CTAを押すと、店舗を選べる最終ページへジャンプします
+  const MAX = 50;   // 最大何枚まで探すか
+  const MISS_LIMIT = 12; // 連続でこの数だけ見つからなければ終了（飛び番に強い）
+  const EXTS = ["jpg","jpeg","png","webp","gif","avif",
+                "JPG","JPEG","PNG","WEBP","GIF","AVIF"]; // 対応する拡張子
+  // ====================================
+
+  const viewer = document.getElementById("viewer");
+
+  // 画像が実在するか確認するための関数
+  function tryLoad(src){
+    return new Promise(res=>{
+      const img = new Image();
+      img.onload = ()=>res(src);
+      img.onerror = ()=>res(null);
+      img.src = src;
+    });
+  }
+  // 1枚分：連番（1 と 01）×（二重拡張子の保険）× 拡張子 を総当たり
+  async function findImage(n){
+    const names = [String(n), String(n).padStart(2,"0")];
+    const mids  = ["", ".jpg", ".jpeg", ".png", ".JPG", ".PNG"]; // 例 2.jpg.PNG 対策
+    for(const name of names){
+      for(const mid of mids){
+        for(const ext of EXTS){
+          const hit = await tryLoad(`${name}${mid}.${ext}`);
+          if(hit) return hit;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function init(){
+    const found = [];
+    let misses = 0;
+    for(let n=1; n<=MAX && misses < MISS_LIMIT; n++){
+      const src = await findImage(n);
+      if(src){ found.push(src); misses = 0; }  // 見つかれば追加
+      else { misses++; }                       // 無くても止まらず次へ
+    }
+
+    if(found.length === 0){
+      document.getElementById("loading").innerHTML =
+        "画像が見つかりません。<br>画像ファイル名を 1, 2, 3 … の連番にして<br>このファイルと同じフォルダに入れてください。";
+      return;
+    }
+
+    // スライドを組み立てる
+    viewer.innerHTML = "";
+    found.forEach((src)=>{
+      const slide = document.createElement("div");
+      slide.className = "slide";
+      const img = document.createElement("img");
+      img.src = src;
+      slide.appendChild(img);
+      viewer.appendChild(slide);
+    });
+
+    setupCta();              // ← 全ページ共通の予約バーを設置
+    buildControls(found.length);
+  }
+
+  // 全ページ共通：2店舗の予約バーを画像下部に設置
+  function setupCta(){
+    const wrap = document.getElementById("cta");
+    wrap.innerHTML =
+      '<div class="cta-head"><span class="leaf">❦</span>限定価格で予約<span class="leaf">❦</span></div>' +
+      '<div class="cta-row">' +
+        '<a href="' + RESERVE_KOUSHI   + '" target="_blank" rel="noopener">合志店を予約<span class="arw">›</span></a>' +
+        '<a href="' + RESERVE_SUIZENJI + '" target="_blank" rel="noopener">水前寺店を予約<span class="arw">›</span></a>' +
+      '</div>';
+    wrap.style.display = "block";
+  }
+
+  function buildControls(total){
+    const dots = document.getElementById("dots");
+    const counter = document.getElementById("counter");
+    const prev = document.getElementById("prev");
+    const next = document.getElementById("next");
+
+    for(let i=0;i<total;i++){
+      const b = document.createElement("button");
+      b.addEventListener("click", ()=>goTo(i));
+      dots.appendChild(b);
+    }
+
+    function current(){ return Math.round(viewer.scrollLeft / viewer.clientWidth); }
+    function goTo(i){
+      i = Math.max(0, Math.min(total-1, i));
+      viewer.scrollTo({ left: i*viewer.clientWidth, behavior:"smooth" });
+    }
+    function update(){
+      const i = current();
+      counter.textContent = (i+1) + " / " + total;
+      [...dots.children].forEach((d,idx)=>d.classList.toggle("active", idx===i));
+      prev.disabled = (i<=0);
+      next.disabled = (i>=total-1);
+    }
+
+    prev.addEventListener("click", ()=>goTo(current()-1));
+    next.addEventListener("click", ()=>goTo(current()+1));
+    document.addEventListener("keydown", e=>{
+      if(e.key==="ArrowRight") goTo(current()+1);
+      if(e.key==="ArrowLeft")  goTo(current()-1);
+    });
+    viewer.addEventListener("scroll", ()=>requestAnimationFrame(update), {passive:true});
+    window.addEventListener("resize", update);
+    update();
+  }
+
+  init();
+</script>
+</body>
+</html>
