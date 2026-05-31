@@ -212,74 +212,51 @@
   <div id="dots"></div>
 
 <script>
-  // ===== 設定 =====
-  // ▼ 予約ページのURL（ホットペッパービューティー）
-  const RESERVE_KOUSHI   = "https://beauty.hotpepper.jp/kr/slnH000634163/"; // 合志店
-  const RESERVE_SUIZENJI = "https://beauty.hotpepper.jp/kr/slnH000673938/"; // 水前寺店
-  // 1〜9ページ目の固定CTAを押すと、店舗を選べる最終ページへジャンプします
-  const MAX = 50;   // 最大何枚まで探すか
-  const MISS_LIMIT = 12; // 連続でこの数だけ見つからなければ終了（飛び番に強い）
-  const EXTS = ["jpg","jpeg","png","webp","gif","avif",
-                "JPG","JPEG","PNG","WEBP","GIF","AVIF"]; // 対応する拡張子
-  // ====================================
+  // ===== 予約ページURL =====
+  const RESERVE_KOUSHI   = "https://beauty.hotpepper.jp/kr/slnH000634163/";
+  const RESERVE_SUIZENJI = "https://beauty.hotpepper.jp/kr/slnH000673938/";
+
+  // ===== 画像リスト：GitHub Pages用に相対パスで固定 =====
+  const slideImages = [
+    "./1.png",
+    "./2.png",
+    "./3.png",
+    "./4.png",
+    "./5.png",
+    "./6.png",
+    "./7.png",
+    "./8.png",
+    "./9.png",
+    "./10.png"
+  ];
 
   const viewer = document.getElementById("viewer");
 
-  // 画像が実在するか確認するための関数
-  function tryLoad(src){
-    return new Promise(res=>{
-      const img = new Image();
-      img.onload = ()=>res(src);
-      img.onerror = ()=>res(null);
-      img.src = src;
-    });
-  }
-  // 1枚分：連番（1 と 01）×（二重拡張子の保険）× 拡張子 を総当たり
-  async function findImage(n){
-    const names = [String(n), String(n).padStart(2,"0")];
-    const mids  = ["", ".jpg", ".jpeg", ".png", ".JPG", ".PNG"]; // 例 2.jpg.PNG 対策
-    for(const name of names){
-      for(const mid of mids){
-        for(const ext of EXTS){
-          const hit = await tryLoad(`${name}${mid}.${ext}`);
-          if(hit) return hit;
-        }
-      }
-    }
-    return null;
-  }
-
-  async function init(){
-    const found = [];
-    let misses = 0;
-    for(let n=1; n<=MAX && misses < MISS_LIMIT; n++){
-      const src = await findImage(n);
-      if(src){ found.push(src); misses = 0; }  // 見つかれば追加
-      else { misses++; }                       // 無くても止まらず次へ
-    }
-
-    if(found.length === 0){
-      document.getElementById("loading").innerHTML =
-        "画像が見つかりません。<br>画像ファイル名を 1, 2, 3 … の連番にして<br>このファイルと同じフォルダに入れてください。";
-      return;
-    }
-
-    // スライドを組み立てる
+  function init() {
     viewer.innerHTML = "";
-    found.forEach((src)=>{
+
+    slideImages.forEach((src, index) => {
       const slide = document.createElement("div");
       slide.className = "slide";
+
       const img = document.createElement("img");
       img.src = src;
+      img.alt = "SYNERGY+ LP " + (index + 1);
+
+      img.onerror = () => {
+        console.error("画像の読み込みに失敗しました:", src);
+        slide.innerHTML = '<div style="color:#555;text-align:center;padding:20px;">画像を読み込めませんでした<br>' + src + '</div>';
+      };
+
       slide.appendChild(img);
       viewer.appendChild(slide);
     });
 
-    setupCta();              // ← 全ページ共通の予約バーを設置
-    buildControls(found.length);
+    setupCta();
+    buildControls(slideImages.length);
   }
 
-  // 全ページ共通：2店舗の予約バーを画像下部に設置
+  // 全ページ共通：2店舗の予約バー
   function setupCta(){
     const wrap = document.getElementById("cta");
     wrap.innerHTML =
@@ -297,37 +274,55 @@
     const prev = document.getElementById("prev");
     const next = document.getElementById("next");
 
-    for(let i=0;i<total;i++){
+    dots.innerHTML = "";
+
+    for(let i = 0; i < total; i++){
       const b = document.createElement("button");
-      b.addEventListener("click", ()=>goTo(i));
+      b.addEventListener("click", () => goTo(i));
       dots.appendChild(b);
     }
 
-    function current(){ return Math.round(viewer.scrollLeft / viewer.clientWidth); }
-    function goTo(i){
-      i = Math.max(0, Math.min(total-1, i));
-      viewer.scrollTo({ left: i*viewer.clientWidth, behavior:"smooth" });
-    }
-    function update(){
-      const i = current();
-      counter.textContent = (i+1) + " / " + total;
-      [...dots.children].forEach((d,idx)=>d.classList.toggle("active", idx===i));
-      prev.disabled = (i<=0);
-      next.disabled = (i>=total-1);
+    function current(){
+      return Math.round(viewer.scrollLeft / viewer.clientWidth);
     }
 
-    prev.addEventListener("click", ()=>goTo(current()-1));
-    next.addEventListener("click", ()=>goTo(current()+1));
-    document.addEventListener("keydown", e=>{
-      if(e.key==="ArrowRight") goTo(current()+1);
-      if(e.key==="ArrowLeft")  goTo(current()-1);
+    function goTo(i){
+      i = Math.max(0, Math.min(total - 1, i));
+      viewer.scrollTo({
+        left: i * viewer.clientWidth,
+        behavior: "smooth"
+      });
+    }
+
+    function update(){
+      const i = current();
+      counter.textContent = (i + 1) + " / " + total;
+
+      [...dots.children].forEach((d, idx) => {
+        d.classList.toggle("active", idx === i);
+      });
+
+      prev.disabled = i <= 0;
+      next.disabled = i >= total - 1;
+    }
+
+    prev.addEventListener("click", () => goTo(current() - 1));
+    next.addEventListener("click", () => goTo(current() + 1));
+
+    document.addEventListener("keydown", e => {
+      if(e.key === "ArrowRight") goTo(current() + 1);
+      if(e.key === "ArrowLeft")  goTo(current() - 1);
     });
-    viewer.addEventListener("scroll", ()=>requestAnimationFrame(update), {passive:true});
+
+    viewer.addEventListener("scroll", () => requestAnimationFrame(update), { passive: true });
     window.addEventListener("resize", update);
+
     update();
   }
 
-  init();
+  window.addEventListener("DOMContentLoaded", init);
 </script>
+ 
+
 </body>
 </html>
